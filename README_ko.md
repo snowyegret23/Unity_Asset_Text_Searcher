@@ -2,118 +2,43 @@
 
 # Unity Asset Text Searcher
 
-Unity 게임의 에셋 파일과 DLL 파일에서 텍스트를 검색하는 도구입니다.
+Unity 에셋과 번들의 `TextAsset`·`MonoBehaviour`, 관리형 .NET DLL에서 텍스트를 찾습니다.
 
-## 기능
+## 실행
 
-- **Unity 에셋 검색**: TextAsset, MonoBehaviour 등에서 텍스트 검색
-- **DLL 검색**: .NET DLL 파일의 문자열 리터럴 검색 (Mono.Cecil 사용)
-- **자동 Unity 버전 감지**: globalgamemanagers 파일에서 Unity 버전 자동 추출
-- **다양한 출력 형식**: TXT 요약 + CSV 상세 결과
+[Windows ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases)의 압축을 풀고 PowerShell에서 실행하세요. DLL 검색에는 .NET 10 런타임과 실행 파일 옆의 `Mono.Cecil.dll`이 필요합니다. 에셋 검색만 할 때는 .NET이 필요 없습니다.
 
-## 설치
+소스에서 실행하려면 Python 3.11 이상을 사용하세요.
 
-### 릴리즈 다운로드
-[Releases](../../releases) 페이지에서 최신 버전을 다운로드하세요.
-
-### 직접 실행 (Python)
 ```bash
-pip install UnityPy pythonnet
-python Unity_searcher.py
+python -m pip install -r requirements.txt
+python Unity_searcher.py --help
 ```
 
-## 사용법
+## 검색
 
-### 기본 사용
-1. `Unity_Searcher.exe`를 게임의 루트 폴더 또는 `_Data` 폴더에 복사
-2. `Mono.Cecil.dll`도 같은 위치에 복사 (DLL 검색 기능 사용 시)
-3. 실행 후 검색할 텍스트 입력
-
-### 명령줄 옵션
-```
-Unity_searcher.py [-h] [-v UNITY_VERSION] [-s SEARCH] [-d DIRECTORY] [--no-dll]
-
-옵션:
-  -h, --help            도움말 표시
-  -v, --unity-version   Unity 버전 지정 (예: -v "2022.3.15f1")
-  -s, --search          검색할 텍스트 (미지정 시 입력 프롬프트)
-  -d, --directory       검색 디렉토리 (기본: 현재 디렉토리, 게임 루트 또는 _Data 폴더)
-  --no-dll              DLL 검색 건너뛰기
+```text
+.\Unity_Searcher.exe [-d <폴더|에셋 파일|DLL>] [-s <검색어>] [--output-dir <폴더>]
 ```
 
-### 예시
-```bash
-# 기본 실행 (대화형)
-Unity_Searcher.exe
-
-# 검색어와 디렉토리 지정
-Unity_Searcher.exe -s "Hello World" -d "C:\Games\MyGame\MyGame_Data"
-
-# Unity 버전 수동 지정
-Unity_Searcher.exe -v "2021.3.0f1" -s "검색어"
-
-# DLL 검색 제외
-Unity_Searcher.exe -s "텍스트" --no-dll
+```powershell
+.\Unity_Searcher.exe -d "C:\Games\MyGame" -s "안녕하세요" --no-dll
+.\Unity_Searcher.exe -d ".\Assembly-CSharp.dll" --regex -s "quests\.\w+"
 ```
 
-## 출력 파일
+경로를 생략하면 도구가 있는 폴더를 검색합니다. 대화형 터미널에서 검색어를 생략하면 입력을 요청합니다. 기본 검색은 대소문자를 구분하지 않습니다.
 
-검색 완료 후 다음 파일들이 생성됩니다:
+- `--regex`: 정규식으로 검색합니다. 대소문자를 구분하려면 `--case-sensitive`를 쓰세요.
+- `--no-dll` / `--no-assets`: 각각 관리형 DLL / Unity 에셋 검색을 건너뜁니다.
+- `--output-dir <폴더>`: 결과 저장 위치를 지정합니다. 기본값은 검색한 폴더 또는 입력 파일이 있는 폴더입니다.
+- `-v <Unity 버전>`: 버전 정보가 제거된 에셋에 사용할 버전을 지정합니다. 예: `2022.3.15f1`.
+- `--scan-all`: 헤더로 식별되지 않는 파일도 검색을 시도합니다. 분할 에셋은 `.split0` 파일을 지정하세요.
+- `--verbose`: 일치 항목과 읽기 오류를 콘솔에 바로 표시합니다.
 
-| 파일 | 설명 |
-|------|------|
-| `output_[검색어].txt` | 검색 결과 요약 (TXT) |
-| `output_assets_[검색어].csv` | 에셋 검색 결과 (CSV) |
-| `output_dll_[검색어].csv` | DLL 검색 결과 (CSV) |
+## 결과
 
-### CSV 형식
+UTF-8 CSV에는 에셋의 파일 경로, Path ID, 필드, 미리보기 또는 DLL의 클래스, 메서드 시그니처, IL 오프셋이 표시됩니다. 에셋 오브젝트는 하나당 한 번 표시하며, `raw`는 일치한 필드를 식별하지 못했다는 뜻입니다. 읽기 오류는 TXT 보고서에 기록됩니다. 입력 파일은 수정하지 않습니다.
 
-**에셋 결과 (output_assets_*.csv)**
-| 컬럼 | 설명 |
-|------|------|
-| file_path | 파일 경로 |
-| assets_name | 에셋 이름 |
-| path_id | Path ID |
-| type_name | 오브젝트 타입 |
-| obj_name | 오브젝트 이름 |
+[Apache-2.0](LICENSE) · [Mono.Cecil 라이선스](Mono.Cecil.LICENSE.txt)
 
-**DLL 결과 (output_dll_*.csv)**
-| 컬럼 | 설명 |
-|------|------|
-| file_path | 파일 경로 |
-| class_name | 클래스 이름 |
-| method_name | 메서드 이름 |
-| text | 발견된 텍스트 |
-
-## 요구사항
-
-### 실행 파일 (exe)
-- Windows 10/11
-- `Mono.Cecil.dll` (DLL 검색 기능 사용 시)
-
-### Python 직접 실행
-- Python 3.8+
-- UnityPy
-- pythonnet (Mono.Cecil 사용을 위해)
-
-## 주의사항
-
-- Unity 버전을 자동 감지하지 못하는 경우 `-v` 옵션으로 수동 지정하세요
-- `Mono.Cecil.dll`이 없으면 DLL 검색 기능이 비활성화됩니다
-- 대용량 게임의 경우 검색에 시간이 걸릴 수 있습니다
-
-## 라이선스
-
-[Apache License 2.0](LICENSE)
-
-## 크레딧
-
-- Made by **Snowyegret**
-- [UnityPy](https://github.com/K0lb3/UnityPy) - Unity 에셋 파싱
-- [Mono.Cecil](https://github.com/jbevain/cecil) - .NET DLL 분석
-
-## Unity와의 관계 및 사용 안내
-
-이 프로젝트는 독립적으로 개발되었으며 Unity Technologies와 제휴 관계가 없고, 후원이나 공식 보증을 받지 않습니다. Unity 및 관련 표장은 Unity Technologies 또는 그 계열사의 상표입니다.
-
-이 소프트웨어는 [프로젝트 라이선스](LICENSE)에 따라 관련 법률이 허용하는 범위에서 보증 없이 있는 그대로 제공됩니다. 사용에 따른 위험은 사용자에게 있으므로 백업본에서 작업하고, 접근하거나 수정할 권한이 있는 콘텐츠에만 사용하세요. 프로젝트 라이선스는 제3자 콘텐츠나 구성요소에 관한 권리를 부여하지 않습니다.
+이 프로젝트는 Unity Technologies 및 그 계열사의 후원을 받지 않으며 이들과 제휴 관계가 없습니다. Unity는 Unity Technologies 또는 그 계열사의 상표 또는 등록상표입니다. 이 소프트웨어는 보증 없이 있는 그대로 제공됩니다. 관계 법령이 허용하는 범위에서 사용자 본인의 책임으로 사용하세요.

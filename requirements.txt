@@ -1,0 +1,2 @@
+UnityPy==1.25.4
+pythonnet==3.2.1

@@ -1,387 +1,382 @@
-import warnings
-from UnityPy.exceptions import UnityVersionFallbackWarning
-from UnityPy.helpers import TypeTreeHelper
-TypeTreeHelper.read_typetree_boost = False
-
-def custom_showwarning(message, category, filename, lineno, file=None, line=None):
-    if issubclass(category, UnityVersionFallbackWarning):
-        print(
-            "Unity version has stripped. using fallback version...\n"
-            "if you want to use custom version or program can't find unity version,\n"
-            "run program with -v argument to specify unity version"
-        )
-    else:
-        print(warnings.formatwarning(message, category, filename, lineno, line))
-
-warnings.showwarning = custom_showwarning
-
-import UnityPy
-import os
-import csv
-import sys
-import ctypes
-import clr
+"""Search Unity assets and managed assemblies without modifying either."""
 import argparse
-
-# Global variables for Mono.Cecil (loaded at runtime)
-AssemblyDefinition = None
-OpCodes = None
-
-
-def sanitize(text: str) -> str:
-    """Escape special characters for display."""
-    return text.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-
-
-def get_script_dir():
-    """Get the directory of the script or executable."""
-    if getattr(sys, 'frozen', False):
-        return os.path.dirname(sys.executable)
-    return os.path.dirname(os.path.abspath(__file__))
+import csv
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import re
+import struct
+import sys
 
 
-def find_ggm_file(data_path):
-    """Find globalgamemanagers or similar files to extract Unity version."""
-    candidates = ["globalgamemanagers", "globalgamemanagers.assets", "data.unity3d"]
-    for candidate in candidates:
-        ggm_path = os.path.join(data_path, candidate)
-        if os.path.exists(ggm_path):
-            return ggm_path
-
-    # Also check unity default resources
-    resources_path = os.path.join(data_path, "Resources", "unity default resources")
-    if os.path.exists(resources_path):
-        return resources_path
-
-    return None
+ASSET_COLUMNS = ("file_path", "assets_name", "path_id", "type_name", "obj_name", "field", "preview")
+DLL_COLUMNS = ("file_path", "class_name", "method_name", "text", "method_signature", "il_offset")
+ASSET_TYPES = {"TextAsset", "MonoBehaviour"}
+SPLIT = re.compile(r"\.split(\d+)$")
+ASSET_SIGNATURES = (
+    b"UnityFS\0", b"UnityRaw\0", b"UnityWeb\0", b"UnityWebData", b"TuanjieWebData",
+    b"\xfa" * 8, b"PK\x03\x04", b"\x1f\x8b",
+)
 
 
-def find_data_path(search_dir):
-    """Find the _Data folder from the given directory."""
-    # If search_dir itself is a _Data folder
-    if search_dir.lower().endswith("_data"):
-        return search_dir
-    # Search for _Data subfolder
-    try:
-        for d in os.listdir(search_dir):
-            if d.lower().endswith("_data") and os.path.isdir(os.path.join(search_dir, d)):
-                return os.path.join(search_dir, d)
-    except OSError:
-        pass
-    return None
+def script_dir():
+    return Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 
-def get_unity_version(search_dir):
-    """Extract Unity version from the game data folder."""
-    data_path = find_data_path(search_dir)
-    if data_path is None:
-        return None
-    ggm_path = find_ggm_file(data_path)
-    if ggm_path is None:
-        return None
-    try:
-        env = UnityPy.load(ggm_path)
-        if env.objects:
-            return env.objects[0].assets_file.unity_version
-    except Exception as e:
-        print(f"Warning: Failed to extract Unity version: {e}")
-    return None
+class Matcher:
+    def __init__(self, query, regex=False, case_sensitive=False):
+        self.regex = regex
+        self.pattern = re.compile(query if regex else re.escape(query), 0 if case_sensitive else re.IGNORECASE)
+        self.exact_bytes = query.encode("utf-8") if case_sensitive and not regex else None
+
+    def find(self, text):
+        return self.pattern.search(text)
+
+    def raw_match(self, raw):
+        if self.exact_bytes is not None and self.exact_bytes not in raw:
+            return None
+        text = raw.decode("utf-8", errors="replace")
+        match = self.find(text)
+        return preview(text, match) if match else None
 
 
-def file_search(file_path, search_text: str, csv_writer: csv.writer):
-    """Search for text in Unity asset files."""
-    ret_lst = []
-
-    try:
-        env = UnityPy.load(file_path)
-    except Exception as e:
-        print(f"Asset loading error: {file_path}, error: {e}")
-        return ret_lst
-
-    search_lower = search_text.lower()
-    search_bytes = search_text.encode("utf-8", errors="ignore")
-    search_bytes_lower = search_lower.encode("utf-8", errors="ignore")
-
-    for obj in env.objects:
-        if obj.type.name in ("TextAsset", "MonoBehaviour"):
-            try:
-                assets_name = obj.assets_file.name
-                obj_raw = obj.get_raw_data()
-                obj_raw_decoded = obj_raw.decode("utf-8", errors="ignore").lower()
-                obj_name = obj.peek_name() or "-"
-                obj_pathid = obj.path_id
-
-                # Check for search text in multiple ways
-                if (search_lower in obj_raw_decoded
-                    or search_bytes in obj_raw
-                    or search_bytes_lower in obj_raw):
-                    msg = f"Found! | file_path: {file_path} | assets_name: {assets_name} | path_id: {obj_pathid} | type_name: {obj.type.name} | obj_name: {obj_name}"
-                    print(msg)
-                    csv_writer.writerow([file_path, assets_name, obj_pathid, obj.type.name, obj_name])
-                    ret_lst.append(msg)
-            except Exception as e:
-                pass
-
-    return ret_lst
+def preview(text, match, width=120):
+    start = max(0, match.start() - 30)
+    end = min(len(text), start + width)
+    snippet = text[start:end].replace("\x00", " ").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+    return ("…" if start else "") + snippet + ("…" if end < len(text) else "")
 
 
-def dll_search(file_path, search_text: str, csv_writer: csv.writer):
-    """Search for text in .NET DLL files using Mono.Cecil."""
-    ret_lst = []
-
-    if AssemblyDefinition is None or OpCodes is None:
-        return ret_lst
-
-    try:
-        assembly = AssemblyDefinition.ReadAssembly(file_path)
-        search_lower = search_text.lower()
-
-        for type_def in assembly.MainModule.Types:
-            all_types = [type_def]
-
-            while all_types:
-                current_type = all_types.pop()
-                all_types.extend(current_type.NestedTypes)
-
-                for method in current_type.Methods:
-                    if not method.HasBody:
-                        continue
-
-                    for instr in method.Body.Instructions:
-                        if instr.OpCode == OpCodes.Ldstr:
-                            current_str = instr.Operand if instr.Operand else ""
-                            current_str_sanitized = sanitize(current_str)
-                            current_str_lower = current_str_sanitized.lower()
-
-                            if search_lower in current_str_lower:
-                                msg = f"Found! | File: {os.path.basename(file_path)} | Class: {type_def.Name} | Method: {method.Name} | Text: {current_str_sanitized}"
-                                print(msg)
-                                csv_writer.writerow([file_path, type_def.Name, method.Name, current_str_sanitized])
-                                ret_lst.append(msg)
-    except Exception as e:
-        pass
-
-    return ret_lst
+def decode_payload(payload):
+    if isinstance(payload, str):
+        # UnityPy uses surrogateescape for TextAsset payloads that are not UTF-8.
+        payload = payload.encode("utf-8", errors="surrogateescape")
+    if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return payload.decode("utf-16", errors="replace")
+    return payload.decode("utf-8-sig", errors="replace")
 
 
-def load_mono_cecil(current_dir):
-    """Load Mono.Cecil.dll for DLL searching."""
-    global AssemblyDefinition, OpCodes
+def string_fields(value, field=""):
+    if isinstance(value, str):
+        yield field, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            path = f"{field}.{key}" if field else str(key)
+            yield from string_fields(item, path)
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            yield from string_fields(item, f"{field}[{index}]")
 
-    print("Loading Mono.Cecil.dll...")
-    try:
-        dll_path = os.path.join(current_dir, "Mono.Cecil.dll")
-        if not os.path.exists(dll_path):
-            print(f"Warning: Mono.Cecil.dll not found at {dll_path}")
-            print("DLL search will be disabled.")
-            return False
 
-        clr.AddReference(dll_path)
-        from Mono.Cecil import AssemblyDefinition as AD  # type: ignore
-        from Mono.Cecil.Cil import OpCodes as OC  # type: ignore
-
-        AssemblyDefinition = AD
-        OpCodes = OC
-        print("Mono.Cecil.dll loaded successfully!")
+def has_asset_header(path):
+    with path.open("rb") as stream:
+        header = stream.read(48)
+        size = os.fstat(stream.fileno()).st_size
+    if header.startswith(ASSET_SIGNATURES) or header[32:38] == b"brotli":
         return True
-    except Exception as e:
-        print(f"Error loading Mono.Cecil.dll: {e}")
-        print("DLL search will be disabled.")
+    if len(header) < 20:
         return False
+    metadata, declared, version, offset = struct.unpack_from(">4I", header)
+    if not 1 <= version <= 100:
+        return False
+    if version >= 22:
+        if len(header) < 48:
+            return False
+        metadata, declared, offset = struct.unpack_from(">IQQ", header, 20)
+    return 0 < metadata <= declared <= size and 0 < offset <= declared
 
 
-def collect_files(search_dir):
-    """Collect DLL and asset files from the directory."""
-    exclude_exts = {
-        ".manifest", ".exe", ".txt", ".json", ".xml", ".log", ".ini", ".cfg",
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".wav", ".mp3", ".ogg",
-        ".mp4", ".avi", ".mov", ".pdb", ".mdb"
-    }
+def is_managed_dll(path):
+    with path.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) < 64 or not header.startswith(b"MZ"):
+            return False
+        stream.seek(struct.unpack_from("<I", header, 60)[0])
+        pe = stream.read(24)
+        if len(pe) != 24 or not pe.startswith(b"PE\0\0"):
+            return False
+        optional = stream.read(struct.unpack_from("<H", pe, 20)[0])
+    if len(optional) < 2:
+        return False
+    base = {b"\x0b\x01": 96, b"\x0b\x02": 112}.get(optional[:2])
+    if base is None or len(optional) < base + 15 * 8:
+        return False
+    count = struct.unpack_from("<I", optional, base - 4)[0]
+    return count >= 15 and all(struct.unpack_from("<II", optional, base + 14 * 8))
 
-    dll_list = []
-    asset_list = []
 
-    for root, _, files in os.walk(search_dir):
-        for fn in files:
-            ext = os.path.splitext(fn)[1].lower()
-            if ext in exclude_exts:
+def collect_files(directory, assets, dlls, scan_all, report_error):
+    found = {"Asset": [], "DLL": []}
+    if directory.is_file():
+        paths = iter((directory,))
+    else:
+        def walk():
+            for root, dirs, names in os.walk(directory, onerror=lambda exc: report_error(directory, exc)):
+                dirs[:] = sorted(name for name in dirs if name != ".git")
+                for name in sorted(names):
+                    yield Path(root, name)
+        paths = walk()
+    for path in paths:
+        suffix = path.suffix.lower()
+        try:
+            if suffix == ".dll":
+                if dlls and is_managed_dll(path):
+                    found["DLL"].append(path)
+            elif assets and not path.name.startswith(("output_assets_", "output_dll_", "output_")):
+                split = SPLIT.search(path.name)
+                if split and int(split[1]) != 0:
+                    if directory.is_file():
+                        raise ValueError("Select the .split0 file to search a split asset.")
+                    continue
+                if split or scan_all or directory.is_file() or has_asset_header(path):
+                    found["Asset"].append(path)
+        except (OSError, ValueError) as exc:
+            report_error(path, exc)
+    return found
+
+
+def detect_version(root, unity, report_error):
+    if root.is_file():
+        root = root.parent
+    folders = [root, *sorted(path for path in root.glob("*") if path.is_dir() and path.name.lower().endswith("_data"))]
+    for folder in folders:
+        for name in ("globalgamemanagers", "globalgamemanagers.assets", "data.unity3d",
+                     "Resources/unity default resources"):
+            path = folder / name
+            if path.is_file():
+                try:
+                    env = unity.load(str(path))
+                    first = next(iter(env.objects), None)
+                    if first is not None:
+                        return first.assets_file.unity_version
+                except Exception as exc:
+                    report_error(path, exc)
+    return None
+
+
+def asset_rows(path, unity, matcher, report_error):
+    try:
+        env = unity.load(str(path))
+        objects = env.objects
+    except Exception as exc:
+        report_error(path, exc)
+        return
+    for obj in objects:
+        kind = obj.type.name
+        if kind not in ASSET_TYPES:
+            continue
+        try:
+            raw_hit = None
+            if kind == "MonoBehaviour" and not matcher.regex:
+                raw_hit = matcher.raw_match(obj.get_raw_data())
+                if raw_hit is None:
+                    continue
+            try:
+                tree = obj.parse_as_dict()
+                if kind == "TextAsset":
+                    fields = (
+                        ("m_Script", decode_payload(tree["m_Script"])),
+                        ("m_Name", tree.get("m_Name", "")),
+                    )
+                else:
+                    fields = string_fields(tree)
+                hit = next(((field, preview(value, match)) for field, value in fields
+                            if isinstance(value, str) and (match := matcher.find(value))), None)
+            except Exception:
+                tree = {}
+                hit = None
+            if hit is None:
+                raw_hit = raw_hit if raw_hit is not None else matcher.raw_match(obj.get_raw_data())
+                if raw_hit is None:
+                    continue
+                hit = ("raw", raw_hit)
+            name = tree.get("m_Name")
+            if not isinstance(name, str) or not name:
+                try:
+                    name = obj.peek_name() or "-"
+                except Exception:
+                    name = "-"
+            yield (path, obj.assets_file.name, obj.path_id, kind, name, *hit)
+        except Exception as exc:
+            report_error(f"{path} (Path ID {obj.path_id})", exc)
+
+
+def load_cecil():
+    # pythonnet 3.2 uses the .NET 10 runtime. Respect explicit overrides.
+    os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
+    import clr
+    clr.AddReference(str(script_dir() / "Mono.Cecil.dll"))
+    from Mono.Cecil import AssemblyDefinition
+    from Mono.Cecil.Cil import OpCodes
+    return AssemblyDefinition, OpCodes.Ldstr
+
+
+def dll_rows(path, cecil, matcher, report_error):
+    reader, ldstr = cecil
+    try:
+        assembly = reader.ReadAssembly(str(path))
+        try:
+            for module in assembly.Modules:
+                types = list(reversed(list(module.Types)))
+                while types:
+                    current = types.pop()
+                    types.extend(reversed(list(current.NestedTypes)))
+                    for method in current.Methods:
+                        if not method.HasBody:
+                            continue
+                        for instruction in method.Body.Instructions:
+                            if instruction.OpCode == ldstr:
+                                value = str(instruction.Operand or "")
+                                if matcher.find(value):
+                                    yield (path, str(current.FullName), str(method.Name), value,
+                                           str(method.FullName), f"0x{instruction.Offset:x}")
+        finally:
+            assembly.Dispose()
+    except Exception as exc:
+        report_error(path, exc)
+
+
+def output_key(query, scope, regex=False, case_sensitive=False):
+    prefix = re.sub(r"[^\w -]", "_", query, flags=re.UNICODE).strip()[:40] or "query"
+    tail = hashlib.sha256(f"{scope}:{int(regex)}:{int(case_sensitive)}:{query}".encode("utf-8")).hexdigest()[:10]
+    return f"{prefix}_{tail}"
+
+
+def title(label):
+    if os.name == "nt" and sys.stdout.isatty():
+        ctypes.windll.kernel32.SetConsoleTitleW(label)
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-s", "--search", help="Text to search (prompts when omitted)")
+    parser.add_argument("-d", "--directory", type=Path, default=script_dir(), metavar="PATH",
+                        help="Game folder or single asset/DLL (default: tool directory)")
+    parser.add_argument("-v", "--unity-version", help="Fallback Unity version for stripped assets")
+    parser.add_argument("--no-dll", action="store_true", help="Skip managed DLL searching")
+    parser.add_argument("--no-assets", action="store_true", help="Skip Unity asset searching")
+    parser.add_argument("--regex", action="store_true", help="Treat the search text as a regular expression")
+    parser.add_argument("--case-sensitive", action="store_true", help="Match letter case")
+    parser.add_argument("--scan-all", action="store_true", help="Try all non-DLL files, without Unity header filtering")
+    parser.add_argument("--output-dir", type=Path, help="Write reports here instead of the input folder")
+    parser.add_argument("--verbose", action="store_true", help="Print matches and all read issues to the console")
+    args = parser.parse_args(argv)
+    if args.no_dll and args.no_assets:
+        parser.error("--no-dll and --no-assets cannot be used together")
+    if not args.directory.exists():
+        parser.error(f"Input does not exist: {args.directory}")
+    interactive = args.search is None and sys.stdin.isatty()
+    if args.search is None:
+        if not interactive:
+            parser.error("--search is required when input is not interactive")
+        try:
+            args.search = input("Search text: ")
+        except EOFError:
+            parser.error("No search text was provided")
+    if not args.search:
+        parser.error("Search text cannot be empty")
+    try:
+        matcher = Matcher(args.search, args.regex, args.case_sensitive)
+    except (re.error, UnicodeError) as exc:
+        parser.error(f"Invalid search: {exc}")
+    return args, matcher, interactive
+
+
+def run(args, matcher):
+    root = args.directory.resolve()
+    output = args.output_dir or (root.parent if root.is_file() else root)
+    output.mkdir(parents=True, exist_ok=True)
+    scope = (root, args.no_assets, args.no_dll, args.scan_all, args.unity_version)
+    key = output_key(args.search, scope, args.regex, args.case_sensitive)
+    report_path = output / f"output_{key}.txt"
+    csv_options = {"mode": "w", "encoding": "utf-8-sig", "newline": ""}
+    with report_path.open("w", encoding="utf-8") as report:
+        issue_count = 0
+        report.write(f"Search: {args.search!r}\nInput: {root}\n\n")
+
+        def report_error(path, exc):
+            nonlocal issue_count
+            issue_count += 1
+            message = f"Read issue: {path}: {exc}"
+            report.write(message + "\n")
+            if args.verbose or issue_count <= 5:
+                print(message, file=sys.stderr)
+
+        collected = collect_files(root, not args.no_assets, not args.no_dll, args.scan_all, report_error)
+        if collected["Asset"]:
+            import UnityPy
+            from UnityPy.helpers import TypeTreeHelper
+            # Some malformed assets can crash the native typetree reader.
+            TypeTreeHelper.read_typetree_boost = False
+            version = args.unity_version or detect_version(root, UnityPy, report_error)
+            if version:
+                UnityPy.config.FALLBACK_UNITY_VERSION = version
+                report.write(f"Fallback Unity version: {version}\n")
+        cecil = None
+        if collected["DLL"]:
+            try:
+                cecil = load_cecil()
+            except Exception as exc:
+                report_error("DLL search unavailable (requires .NET 10, pythonnet and Mono.Cecil.dll)", exc)
+
+        counts = {}
+        for kind, paths in collected.items():
+            if (kind == "DLL" and args.no_dll) or (kind == "Asset" and args.no_assets):
                 continue
+            total = len(paths)
+            count = 0
+            csv_path = output / f"output_{'assets' if kind == 'Asset' else 'dll'}_{key}.csv"
+            with csv_path.open(**csv_options) as csv_stream:
+                writer = csv.writer(csv_stream)
+                writer.writerow(ASSET_COLUMNS if kind == "Asset" else DLL_COLUMNS)
+                report.write(f"\n[{kind} results]\n")
+                if kind == "DLL" and paths and cecil is None:
+                    continue
+                for index, path in enumerate(paths, 1):
+                    if index == 1 or index == total or index % 32 == 0:
+                        title(f"[{index}/{total}] Searching {kind} files")
+                    rows = (asset_rows(path, UnityPy, matcher, report_error) if kind == "Asset"
+                            else dll_rows(path, cecil, matcher, report_error))
+                    for row in rows:
+                        writer.writerow(row)
+                        detail = " | ".join(str(value).replace("\r", "\\r").replace("\n", "\\n") for value in row)
+                        report.write(detail + "\n")
+                        if args.verbose:
+                            print(detail)
+                        count += 1
+            print(f"{kind}: {count} match(es) in {total} candidate file(s). {csv_path}")
+            counts[kind] = count
+        report.write(f"\nAsset hits: {counts.get('Asset', 0)}\nDLL hits: {counts.get('DLL', 0)}\nRead issues: {issue_count}\n")
+    if not any(counts.values()):
+        print("No matches found.")
+    print(f"Read issues: {issue_count}. Report: {report_path}")
+    if collected["DLL"] and cecil is None and not collected["Asset"]:
+        return 1
+    return 0
 
-            full_path = os.path.join(root, fn)
-            if ext == ".dll":
-                dll_list.append(full_path)
-            else:
-                asset_list.append(full_path)
 
-    return dll_list, asset_list
-
-
-def update_title(current, total, description):
-    """Update console title with progress."""
-    ctypes.windll.kernel32.SetConsoleTitleW(f"[{current:06d} / {total:06d}] {description}")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Search for strings in Unity dlls, assets and assetbundles")
-    parser.add_argument("-v", "--unity-version",
-                        help='Unity version to use for loading assets. Example: -v "2022.3.15f1"',
-                        default=None)
-    parser.add_argument("-s", "--search",
-                        help="Search text (if not provided, will prompt for input)",
-                        default=None)
-    parser.add_argument("-d", "--directory",
-                        help="Directory to search (default: current directory)",
-                        default=None)
-    parser.add_argument("--no-dll",
-                        action="store_true",
-                        help="Skip DLL searching")
-    args = parser.parse_args()
-
-    current_dir = args.directory if args.directory else get_script_dir()
-
-    print("Unity Asset Text Searcher")
-    print("Made by Snowyegret, Version: 2.0.0")
-    print("")
-    print(f"Search directory: {current_dir}")
-    print("")
-
-    # Load Mono.Cecil for DLL searching
-    cecil_loaded = False
-    if not args.no_dll:
-        cecil_loaded = load_mono_cecil(get_script_dir())
-
-    # Get Unity version
-    if args.unity_version:
-        unity_version = args.unity_version
-    else:
-        unity_version = get_unity_version(current_dir)
-        if unity_version is None:
-            print("Warning: Could not auto-detect Unity version.")
-            print("You can specify it with -v argument.")
-
-    if unity_version:
-        print(f"Unity version: {unity_version}")
-        UnityPy.config.FALLBACK_UNITY_VERSION = unity_version
-    print("")
-
-    # Get search text
-    if args.search:
-        search_text = args.search
-    else:
-        search_text = input("Search text: ").strip()
-        if not search_text:
-            print("Error: Search text cannot be empty.")
-            input("Press Enter to exit...")
-            sys.exit(1)
-
-    print(f"\nSearching for: {search_text}\n")
-
-    # Sanitize filename for output files
-    safe_filename = "".join(c if c.isalnum() or c in (' ', '_', '-') else '_' for c in search_text)
-    safe_filename = safe_filename[:50]  # Limit filename length
-
-    # Result storage
-    txt_result_lst = []
-    dll_result_lst = []
-
-    # Collect files
-    dll_list, asset_list = collect_files(current_dir)
-
-    if not args.no_dll and not cecil_loaded:
-        dll_list = []  # Skip DLLs if Cecil failed to load
-
-    total_files = len(dll_list) + len(asset_list)
-    current_file = 1
-
-    print(f"Found {len(dll_list)} DLL files and {len(asset_list)} asset files to search.\n")
-
-    # Create output files
-    asset_csv_path = os.path.join(current_dir, f"output_assets_{safe_filename}.csv")
-    dll_csv_path = os.path.join(current_dir, f"output_dll_{safe_filename}.csv")
-    txt_path = os.path.join(current_dir, f"output_{safe_filename}.txt")
-
-    with open(asset_csv_path, "w", newline="", encoding="utf-8") as asset_csv_file, \
-         open(dll_csv_path, "w", newline="", encoding="utf-8") as dll_csv_file, \
-         open(txt_path, "w", encoding="utf-8") as txt_file:
-
-        asset_csv_writer = csv.writer(asset_csv_file)
-        dll_csv_writer = csv.writer(dll_csv_file)
-
-        # Write CSV headers
-        asset_csv_writer.writerow(["file_path", "assets_name", "path_id", "type_name", "obj_name"])
-        dll_csv_writer.writerow(["file_path", "class_name", "method_name", "text"])
-
-        # Write TXT header
-        txt_file.write("[INFO]\n")
-        if unity_version:
-            txt_file.write(f"Unity version: {unity_version}\n")
-        txt_file.write(f"Search text: {search_text}\n")
-        txt_file.write(f"Search directory: {current_dir}\n\n")
-
-        # Search DLLs
-        if dll_list:
-            print("Searching DLL files...")
-            for dll in dll_list:
-                update_title(current_file, total_files, f"Searching DLL: {os.path.basename(dll)}")
-                dll_result_lst.extend(dll_search(dll, search_text, dll_csv_writer))
-                current_file += 1
-
-        # Search assets
-        if asset_list:
-            print("Searching asset files...")
-            for asset in asset_list:
-                update_title(current_file, total_files, f"Searching asset: {os.path.basename(asset)}")
-                txt_result_lst.extend(file_search(asset, search_text, asset_csv_writer))
-                current_file += 1
-
-        # Write results to TXT
-        txt_file.write("[SEARCH RESULTS]\n\n")
-
-        if dll_result_lst:
-            txt_file.write("[DLL RESULTS]\n")
-            for result in dll_result_lst:
-                txt_file.write(f"{result}\n")
-            txt_file.write("\n")
-
-        if txt_result_lst:
-            txt_file.write("[ASSET RESULTS]\n")
-            for result in txt_result_lst:
-                txt_file.write(f"{result}\n")
-            txt_file.write("\n")
-
-        if not dll_result_lst and not txt_result_lst:
-            txt_file.write("No results found.\n")
-
-    # Reset title
-    ctypes.windll.kernel32.SetConsoleTitleW("Unity Asset Text Searcher - Complete")
-
-    # Print summary
-    print("\n" + "=" * 50)
-    print("Search completed!")
-    print("=" * 50)
-    print(f"DLL results: {len(dll_result_lst)}")
-    print(f"Asset results: {len(txt_result_lst)}")
-    print("")
-    print("Output files:")
-    print(f"  - {txt_path}")
-    if txt_result_lst:
-        print(f"  - {asset_csv_path}")
-    if dll_result_lst:
-        print(f"  - {dll_csv_path}")
-
-    input("\nPress Enter to exit...")
-    sys.exit(0)
+def main(argv=None):
+    args, matcher, interactive = parse_args(argv)
+    try:
+        return run(args, matcher)
+    except (OSError, ImportError) as exc:
+        print(f"Search failed: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Search cancelled.", file=sys.stderr)
+        return 130
+    finally:
+        title("Unity Asset Text Searcher")
+        if interactive:
+            try:
+                input("Press Enter to exit...")
+            except (EOFError, KeyboardInterrupt):
+                pass
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("\n\nSearch cancelled by user.")
-        sys.exit(0)
-    except Exception as e:
-        import traceback
-        print(f"\nUnexpected error: {e}")
-        traceback.print_exc()
-        input("\nPress Enter to exit...")
-        sys.exit(1)
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty() and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.exit(main())

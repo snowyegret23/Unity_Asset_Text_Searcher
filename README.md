@@ -2,118 +2,43 @@
 
 # Unity Asset Text Searcher
 
-A tool for searching text in Unity game asset files and DLL files.
+Find text in Unity `TextAsset` and `MonoBehaviour` objects, Unity bundles, and managed .NET DLLs.
 
-## Features
+## Run
 
-- **Unity Asset Search**: Search text in TextAsset, MonoBehaviour, etc.
-- **DLL Search**: Search string literals in .NET DLL files (using Mono.Cecil)
-- **Auto Unity Version Detection**: Automatically extract Unity version from globalgamemanagers file
-- **Multiple Output Formats**: TXT summary + CSV detailed results
+Extract the [Windows ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases) and run the executable from PowerShell. DLL search requires the .NET 10 runtime and `Mono.Cecil.dll` next to the executable. Asset search does not require .NET.
 
-## Installation
+To run from source, use Python 3.11 or later:
 
-### Download Release
-Download the latest version from the [Releases](../../releases) page.
-
-### Run Directly (Python)
 ```bash
-pip install UnityPy pythonnet
-python Unity_searcher.py
+python -m pip install -r requirements.txt
+python Unity_searcher.py --help
 ```
 
-## Usage
+## Search
 
-### Basic Usage
-1. Copy `Unity_Searcher.exe` to the game's root folder or `_Data` folder
-2. Copy `Mono.Cecil.dll` to the same location (required for DLL search)
-3. Run and enter the text to search
-
-### Command Line Options
-```
-Unity_searcher.py [-h] [-v UNITY_VERSION] [-s SEARCH] [-d DIRECTORY] [--no-dll]
-
-Options:
-  -h, --help            Show help message
-  -v, --unity-version   Specify Unity version (e.g., -v "2022.3.15f1")
-  -s, --search          Text to search (prompts if not specified)
-  -d, --directory       Search directory (default: current directory, game root or _Data folder)
-  --no-dll              Skip DLL searching
+```text
+.\Unity_Searcher.exe [-d <folder|asset file|DLL>] [-s <text>] [--output-dir <folder>]
 ```
 
-### Examples
-```bash
-# Basic execution (interactive)
-Unity_Searcher.exe
-
-# Specify search text and directory
-Unity_Searcher.exe -s "Hello World" -d "C:\Games\MyGame\MyGame_Data"
-
-# Manually specify Unity version
-Unity_Searcher.exe -v "2021.3.0f1" -s "search term"
-
-# Exclude DLL search
-Unity_Searcher.exe -s "text" --no-dll
+```powershell
+.\Unity_Searcher.exe -d "C:\Games\MyGame" -s "Hello World" --no-dll
+.\Unity_Searcher.exe -d ".\Assembly-CSharp.dll" --regex -s "quests\.\w+"
 ```
 
-## Output Files
+If no path is given, the tool searches its own folder. If no text is given, it prompts in an interactive terminal. Searches are case-insensitive by default.
 
-The following files are generated after search completion:
+- `--regex`: interpret the text as a regular expression. Use `--case-sensitive` to match letter case.
+- `--no-dll` / `--no-assets`: skip managed DLLs / Unity assets.
+- `--output-dir <folder>`: save reports elsewhere. By default, reports go in the searched folder or beside the selected file.
+- `-v <Unity version>`: provide a fallback version for stripped assets (for example, `2022.3.15f1`).
+- `--scan-all`: try files with unrecognized headers too. For split assets, select the `.split0` member.
+- `--verbose`: print matches and read issues as they occur.
 
-| File | Description |
-|------|-------------|
-| `output_[search_term].txt` | Search result summary (TXT) |
-| `output_assets_[search_term].csv` | Asset search results (CSV) |
-| `output_dll_[search_term].csv` | DLL search results (CSV) |
+## Results
 
-### CSV Format
+The UTF-8 CSV gives the file, Path ID, field and a preview for asset hits, or the class, method signature and IL offset for DLL hits. An asset is reported once; `raw` means the tool could not identify the matching field. The TXT report includes read issues. The input files are not changed.
 
-**Asset Results (output_assets_*.csv)**
-| Column | Description |
-|--------|-------------|
-| file_path | File path |
-| assets_name | Asset name |
-| path_id | Path ID |
-| type_name | Object type |
-| obj_name | Object name |
+[Apache-2.0](LICENSE) · [Mono.Cecil license](Mono.Cecil.LICENSE.txt)
 
-**DLL Results (output_dll_*.csv)**
-| Column | Description |
-|--------|-------------|
-| file_path | File path |
-| class_name | Class name |
-| method_name | Method name |
-| text | Found text |
-
-## Requirements
-
-### Executable (exe)
-- Windows 10/11
-- `Mono.Cecil.dll` (required for DLL search feature)
-
-### Python Direct Execution
-- Python 3.8+
-- UnityPy
-- pythonnet (for Mono.Cecil)
-
-## Notes
-
-- If Unity version auto-detection fails, manually specify it with the `-v` option
-- DLL search feature is disabled if `Mono.Cecil.dll` is not found
-- Searching large games may take some time
-
-## License
-
-[Apache License 2.0](LICENSE)
-
-## Credits
-
-- Made by **Snowyegret**
-- [UnityPy](https://github.com/K0lb3/UnityPy) - Unity asset parsing
-- [Mono.Cecil](https://github.com/jbevain/cecil) - .NET DLL analysis
-
-## Unity affiliation and use
-
-This is an independent project. It is not affiliated with, sponsored by, or endorsed by Unity Technologies. Unity and related marks are trademarks of Unity Technologies or its affiliates.
-
-This software is provided as is, without warranty, under the [project license](LICENSE) and to the extent permitted by applicable law. Use it at your own risk, work on backups, and only use it with content you are authorized to access or modify. The project license does not grant rights to third-party content or components.
+This project is not sponsored by or affiliated with Unity Technologies or its affiliates. Unity is a trademark or registered trademark of Unity Technologies or its affiliates. This software is provided as is, without warranty. To the extent permitted by applicable law, use it at your own risk.
