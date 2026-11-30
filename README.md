@@ -1,113 +1,119 @@
-**한국어** | [English](README_en.md)
+**English** | [한국어](README_ko.md)
 
 # Unity Asset Text Searcher
 
-Unity 게임의 에셋 파일과 DLL 파일에서 텍스트를 검색하는 도구입니다.
+A tool for searching text in Unity game asset files and DLL files.
 
-## 기능
+## Features
 
-- **Unity 에셋 검색**: TextAsset, MonoBehaviour 등에서 텍스트 검색
-- **DLL 검색**: .NET DLL 파일의 문자열 리터럴 검색 (Mono.Cecil 사용)
-- **자동 Unity 버전 감지**: globalgamemanagers 파일에서 Unity 버전 자동 추출
-- **다양한 출력 형식**: TXT 요약 + CSV 상세 결과
+- **Unity Asset Search**: Search text in TextAsset, MonoBehaviour, etc.
+- **DLL Search**: Search string literals in .NET DLL files (using Mono.Cecil)
+- **Auto Unity Version Detection**: Automatically extract Unity version from globalgamemanagers file
+- **Multiple Output Formats**: TXT summary + CSV detailed results
 
-## 설치
+## Installation
 
-### 릴리즈 다운로드
-[Releases](../../releases) 페이지에서 최신 버전을 다운로드하세요.
+### Download Release
+Download the latest version from the [Releases](../../releases) page.
 
-### 직접 실행 (Python)
+### Run Directly (Python)
 ```bash
 pip install UnityPy pythonnet
 python Unity_searcher.py
 ```
 
-## 사용법
+## Usage
 
-### 기본 사용
-1. `Unity_Searcher.exe`를 게임의 루트 폴더 또는 `_Data` 폴더에 복사
-2. `Mono.Cecil.dll`도 같은 위치에 복사 (DLL 검색 기능 사용 시)
-3. 실행 후 검색할 텍스트 입력
+### Basic Usage
+1. Copy `Unity_Searcher.exe` to the game's root folder or `_Data` folder
+2. Copy `Mono.Cecil.dll` to the same location (required for DLL search)
+3. Run and enter the text to search
 
-### 명령줄 옵션
+### Command Line Options
 ```
 Unity_searcher.py [-h] [-v UNITY_VERSION] [-s SEARCH] [-d DIRECTORY] [--no-dll]
 
-옵션:
-  -h, --help            도움말 표시
-  -v, --unity-version   Unity 버전 지정 (예: -v "2022.3.15f1")
-  -s, --search          검색할 텍스트 (미지정 시 입력 프롬프트)
-  -d, --directory       검색 디렉토리 (기본: 현재 디렉토리, 게임 루트 또는 _Data 폴더)
-  --no-dll              DLL 검색 건너뛰기
+Options:
+  -h, --help            Show help message
+  -v, --unity-version   Specify Unity version (e.g., -v "2022.3.15f1")
+  -s, --search          Text to search (prompts if not specified)
+  -d, --directory       Search directory (default: current directory, game root or _Data folder)
+  --no-dll              Skip DLL searching
 ```
 
-### 예시
+### Examples
 ```bash
-# 기본 실행 (대화형)
+# Basic execution (interactive)
 Unity_Searcher.exe
 
-# 검색어와 디렉토리 지정
+# Specify search text and directory
 Unity_Searcher.exe -s "Hello World" -d "C:\Games\MyGame\MyGame_Data"
 
-# Unity 버전 수동 지정
-Unity_Searcher.exe -v "2021.3.0f1" -s "검색어"
+# Manually specify Unity version
+Unity_Searcher.exe -v "2021.3.0f1" -s "search term"
 
-# DLL 검색 제외
-Unity_Searcher.exe -s "텍스트" --no-dll
+# Exclude DLL search
+Unity_Searcher.exe -s "text" --no-dll
 ```
 
-## 출력 파일
+## Output Files
 
-검색 완료 후 다음 파일들이 생성됩니다:
+The following files are generated after search completion:
 
-| 파일 | 설명 |
-|------|------|
-| `output_[검색어].txt` | 검색 결과 요약 (TXT) |
-| `output_assets_[검색어].csv` | 에셋 검색 결과 (CSV) |
-| `output_dll_[검색어].csv` | DLL 검색 결과 (CSV) |
+| File | Description |
+|------|-------------|
+| `output_[search_term].txt` | Search result summary (TXT) |
+| `output_assets_[search_term].csv` | Asset search results (CSV) |
+| `output_dll_[search_term].csv` | DLL search results (CSV) |
 
-### CSV 형식
+### CSV Format
 
-**에셋 결과 (output_assets_*.csv)**
-| 컬럼 | 설명 |
-|------|------|
-| file_path | 파일 경로 |
-| assets_name | 에셋 이름 |
+**Asset Results (output_assets_*.csv)**
+| Column | Description |
+|--------|-------------|
+| file_path | File path |
+| assets_name | Asset name |
 | path_id | Path ID |
-| type_name | 오브젝트 타입 |
-| obj_name | 오브젝트 이름 |
+| type_name | Object type |
+| obj_name | Object name |
 
-**DLL 결과 (output_dll_*.csv)**
-| 컬럼 | 설명 |
-|------|------|
-| file_path | 파일 경로 |
-| class_name | 클래스 이름 |
-| method_name | 메서드 이름 |
-| text | 발견된 텍스트 |
+**DLL Results (output_dll_*.csv)**
+| Column | Description |
+|--------|-------------|
+| file_path | File path |
+| class_name | Class name |
+| method_name | Method name |
+| text | Found text |
 
-## 요구사항
+## Requirements
 
-### 실행 파일 (exe)
+### Executable (exe)
 - Windows 10/11
-- `Mono.Cecil.dll` (DLL 검색 기능 사용 시)
+- `Mono.Cecil.dll` (required for DLL search feature)
 
-### Python 직접 실행
+### Python Direct Execution
 - Python 3.8+
 - UnityPy
-- pythonnet (Mono.Cecil 사용을 위해)
+- pythonnet (for Mono.Cecil)
 
-## 주의사항
+## Notes
 
-- Unity 버전을 자동 감지하지 못하는 경우 `-v` 옵션으로 수동 지정하세요
-- `Mono.Cecil.dll`이 없으면 DLL 검색 기능이 비활성화됩니다
-- 대용량 게임의 경우 검색에 시간이 걸릴 수 있습니다
+- If Unity version auto-detection fails, manually specify it with the `-v` option
+- DLL search feature is disabled if `Mono.Cecil.dll` is not found
+- Searching large games may take some time
 
-## 라이선스
+## License
 
-MIT License
+[Apache License 2.0](LICENSE)
 
-## 크레딧
+## Credits
 
 - Made by **Snowyegret**
-- [UnityPy](https://github.com/K0lb3/UnityPy) - Unity 에셋 파싱
-- [Mono.Cecil](https://github.com/jbevain/cecil) - .NET DLL 분석
+- [UnityPy](https://github.com/K0lb3/UnityPy) - Unity asset parsing
+- [Mono.Cecil](https://github.com/jbevain/cecil) - .NET DLL analysis
+
+## Unity affiliation and use
+
+This is an independent project. It is not affiliated with, sponsored by, or endorsed by Unity Technologies. Unity and related marks are trademarks of Unity Technologies or its affiliates.
+
+This software is provided as is, without warranty, under the [project license](LICENSE) and to the extent permitted by applicable law. Use it at your own risk, work on backups, and only use it with content you are authorized to access or modify. The project license does not grant rights to third-party content or components.

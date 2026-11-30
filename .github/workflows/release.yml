@@ -40,6 +40,9 @@ jobs:
         run: |
           mkdir release
           copy dist\Unity_Searcher.exe release\
+          copy README.md release\
+          copy README_ko.md release\
+          copy LICENSE release\
           copy Mono.Cecil.dll release\ 2>nul || echo "Mono.Cecil.dll not found, skipping"
 
       - name: Create ZIP archive
