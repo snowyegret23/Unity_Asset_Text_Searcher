@@ -203,10 +203,20 @@ def asset_rows(path, unity, matcher, report_error):
 
 
 def load_cecil():
-    # pythonnet 3.2 uses the .NET 10 runtime. Respect explicit overrides.
-    os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
+    home = script_dir()
+    bundled_config = home / "Unity_Searcher.runtimeconfig.json"
+    if bundled_config.is_file():
+        from pythonnet import load
+        load("coreclr", dotnet_root=str(home / "dotnet"), runtime_config=str(bundled_config))
+    else:
+        os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
     import clr
-    clr.AddReference(str(script_dir() / "Mono.Cecil.dll"))
+    if bundled_config.is_file():
+        from System.Runtime.InteropServices import RuntimeEnvironment
+        runtime_dir = Path(str(RuntimeEnvironment.GetRuntimeDirectory())).resolve()
+        if not runtime_dir.is_relative_to((home / "dotnet").resolve()):
+            raise RuntimeError(f"Expected the bundled .NET runtime, but loaded {runtime_dir}")
+    clr.AddReference(str(home / "Mono.Cecil.dll"))
     from Mono.Cecil import AssemblyDefinition
     from Mono.Cecil.Cil import OpCodes
     return AssemblyDefinition, OpCodes.Ldstr
@@ -318,7 +328,7 @@ def run(args, matcher):
             try:
                 cecil = load_cecil()
             except Exception as exc:
-                report_error("DLL search unavailable (requires .NET 10, pythonnet and Mono.Cecil.dll)", exc)
+                report_error("DLL search unavailable (extract the full ZIP, or install .NET 10 when running from source)", exc)
 
         counts = {}
         for kind, paths in collected.items():

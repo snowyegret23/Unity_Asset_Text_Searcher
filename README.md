@@ -6,9 +6,9 @@ Find text in Unity `TextAsset` and `MonoBehaviour` objects, Unity bundles, and m
 
 ## Run
 
-Extract the [Windows ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases) and run the executable from PowerShell. DLL search requires the .NET 10 runtime and `Mono.Cecil.dll` next to the executable. Asset search does not require .NET.
+Extract the entire [Windows x64 ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases) and run `Unity_Searcher.exe` from PowerShell. The ZIP includes .NET 10 for DLL search; no separate installation is needed.
 
-To run from source, use Python 3.11 or later:
+To run from source, use Python 3.11 or later. DLL search from source requires .NET 10; asset search does not.
 
 ```bash
 python -m pip install -r requirements.txt

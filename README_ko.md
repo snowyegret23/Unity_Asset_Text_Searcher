@@ -6,9 +6,9 @@ Unity 에셋과 번들의 `TextAsset`·`MonoBehaviour`, 관리형 .NET DLL에서
 
 ## 실행
 
-[Windows ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases)의 압축을 풀고 PowerShell에서 실행하세요. DLL 검색에는 .NET 10 런타임과 실행 파일 옆의 `Mono.Cecil.dll`이 필요합니다. 에셋 검색만 할 때는 .NET이 필요 없습니다.
+[Windows x64 ZIP](https://github.com/snowyegret23/Unity_Asset_Text_Searcher/releases)의 압축을 전부 풀고 PowerShell에서 `Unity_Searcher.exe`를 실행하세요. DLL 검색에 필요한 .NET 10이 들어 있어 별도 설치가 필요 없습니다.
 
-소스에서 실행하려면 Python 3.11 이상을 사용하세요.
+소스에서 실행하려면 Python 3.11 이상을 사용하세요. 소스에서 DLL을 검색하려면 .NET 10이 필요하며, 에셋 검색에는 필요하지 않습니다.
 
 ```bash
 python -m pip install -r requirements.txt
