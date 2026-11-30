@@ -39,6 +39,10 @@ If no path is given, the tool searches its own folder. If no text is given, it p
 
 The UTF-8 CSV gives the file, Path ID, field and a preview for asset hits, or the class, method signature and IL offset for DLL hits. An asset is reported once; `raw` means the tool could not identify the matching field. The TXT report includes read issues. The input files are not changed.
 
+## License
+
 [Apache-2.0](LICENSE) · [Mono.Cecil license](Mono.Cecil.LICENSE.txt)
+
+## Disclaimer
 
 This project is not sponsored by or affiliated with Unity Technologies or its affiliates. Unity is a trademark or registered trademark of Unity Technologies or its affiliates. This software is provided as is, without warranty. To the extent permitted by applicable law, use it at your own risk.

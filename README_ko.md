@@ -39,6 +39,10 @@ python Unity_searcher.py --help
 
 UTF-8 CSV에는 에셋의 파일 경로, Path ID, 필드, 미리보기 또는 DLL의 클래스, 메서드 시그니처, IL 오프셋이 표시됩니다. 에셋 오브젝트는 하나당 한 번 표시하며, `raw`는 일치한 필드를 식별하지 못했다는 뜻입니다. 읽기 오류는 TXT 보고서에 기록됩니다. 입력 파일은 수정하지 않습니다.
 
+## 라이선스
+
 [Apache-2.0](LICENSE) · [Mono.Cecil 라이선스](Mono.Cecil.LICENSE.txt)
+
+## 면책 조항
 
 이 프로젝트는 Unity Technologies 및 그 계열사의 후원을 받지 않으며 이들과 제휴 관계가 없습니다. Unity는 Unity Technologies 또는 그 계열사의 상표 또는 등록상표입니다. 이 소프트웨어는 보증 없이 있는 그대로 제공됩니다. 관계 법령이 허용하는 범위에서 사용자 본인의 책임으로 사용하세요.
